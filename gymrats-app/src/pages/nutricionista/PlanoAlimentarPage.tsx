@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { supabase } from '../../lib/supabase'
+import { withTimeout } from '../../lib/asyncUtils'
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
@@ -54,14 +55,22 @@ export default function PlanoAlimentarPage() {
     const fetchData = async () => {
       if (!id) return
 
-      const [pacienteRes, alimentosRes] = await Promise.all([
-        supabase.from('profiles').select('*').eq('id', id).single(),
-        supabase.from('alimentos').select('*').order('name')
-      ])
+      try {
+        const [pacienteRes, alimentosRes] = await withTimeout(
+          Promise.all([
+            supabase.from('profiles').select('*').eq('id', id).single(),
+            supabase.from('alimentos').select('*').order('name')
+          ]),
+          8000
+        )
 
-      setPaciente(pacienteRes.data as any)
-      setAlimentos(alimentosRes.data || [])
-      setLoading(false)
+        setPaciente(pacienteRes.data as any)
+        setAlimentos(alimentosRes.data || [])
+      } catch (err) {
+        console.error('Error fetching plano alimentar data:', err)
+      } finally {
+        setLoading(false)
+      }
     }
 
     fetchData()
@@ -72,7 +81,7 @@ export default function PlanoAlimentarPage() {
       setSearchResults([])
       return
     }
-    const results = alimentos.filter(a => 
+    const results = alimentos.filter(a =>
       a.name.toLowerCase().includes(search.toLowerCase())
     )
     setSearchResults(results)
@@ -105,7 +114,7 @@ export default function PlanoAlimentarPage() {
       ...prev,
       [tipo]: {
         ...prev[tipo],
-        items: prev[tipo].items.map((item, i) => 
+        items: prev[tipo].items.map((item, i) =>
           i === index ? { ...item, quantidade } : item
         )
       }
@@ -290,7 +299,7 @@ export default function PlanoAlimentarPage() {
           {(Object.keys(refeicoes) as RefeicaoTipo[]).map((tipo) => {
             const Icon = refeicaoIcons[tipo]
             const macros = calculateMacros(refeicoes[tipo].items)
-            
+
             return (
               <Card key={tipo}>
                 <CardHeader className="pb-3">

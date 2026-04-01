@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { supabase } from '../../lib/supabase'
+import { withTimeout } from '../../lib/asyncUtils'
 import { Card, CardContent } from '../../components/ui/card'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
@@ -19,7 +20,7 @@ export default function PacientesPage() {
   const [pacientes, setPacientes] = useState<PacienteComProfile[]>([])
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
-  
+
   const [showBuscar, setShowBuscar] = useState(false)
   const [buscarEmail, setBuscarEmail] = useState('')
   const [resultadoBusca, setResultadoBusca] = useState<Profile | null>(null)
@@ -32,26 +33,34 @@ export default function PacientesPage() {
     const fetchPacientes = async () => {
       if (!profile) return
 
-      const { data } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('nutritionist_id', profile.id)
-        .eq('role', 'paciente')
+      try {
+        const { data } = await withTimeout(
+          Promise.resolve(supabase
+            .from('profiles')
+            .select('*')
+            .eq('nutritionist_id', profile.id)
+            .eq('role', 'paciente')) as Promise<any>,
+          8000
+        )
 
-      setPacientes(data || [])
-      setLoading(false)
+        setPacientes(data || [])
+      } catch (err) {
+        console.error('Error fetching pacientes:', err)
+      } finally {
+        setLoading(false)
+      }
     }
 
     fetchPacientes()
   }, [profile])
 
-  const filteredPacientes = pacientes.filter(p => 
+  const filteredPacientes = pacientes.filter(p =>
     p.name?.toLowerCase().includes(search.toLowerCase())
   )
 
   const handleBuscarPorEmail = async () => {
     if (!buscarEmail.trim()) return
-    
+
     setBuscando(true)
     setErroBusca('')
     setResultadoBusca(null)
@@ -78,7 +87,7 @@ export default function PacientesPage() {
     } else {
       setResultadoBusca(data)
     }
-    
+
     setBuscando(false)
   }
 
@@ -143,7 +152,7 @@ export default function PacientesPage() {
               <p className="text-sm text-gray-500 mb-4">
                 Busque um paciente pelo email para vinculá-lo à sua lista.
               </p>
-              
+
               <div className="flex gap-2 mb-4">
                 <div className="flex-1">
                   <Label htmlFor="buscarEmail">Email do paciente</Label>
@@ -253,8 +262,8 @@ export default function PacientesPage() {
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      <Button 
-                        variant="ghost" 
+                      <Button
+                        variant="ghost"
                         size="icon"
                         onClick={() => navigate(`/nutricionista/pacientes/${paciente.id}`)}
                       >

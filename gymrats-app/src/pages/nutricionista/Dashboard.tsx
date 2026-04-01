@@ -6,12 +6,13 @@ import { Button } from '../../components/ui/button'
 import { Badge } from '../../components/ui/badge'
 import { Users, FileText, Salad, BarChart3, LogOut, Plus, MessageSquare } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
+import { withTimeout } from '../../lib/asyncUtils'
 import type { Profile, Post } from '../../types'
 
 export default function NutricionistaDashboard() {
   const { profile, signOut } = useAuth()
   const navigate = useNavigate()
-  const [stats, setStats] = useState({ pacientes: 0, planos: 0 })
+  const [stats, setStats] = useState({ pacientes: 0, planos: 0, posts: 0 })
   const [recentPosts, setRecentPosts] = useState<(Post & { profiles: Profile })[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -19,36 +20,34 @@ export default function NutricionistaDashboard() {
     const fetchData = async () => {
       if (!profile) return
 
-      const [pacientesRes, planosRes, postsRes] = await Promise.all([
-        supabase.from('profiles').select('id').eq('nutritionist_id', profile.id).eq('role', 'paciente'),
-        supabase.from('planos_alimentares').select('id').eq('nutricionista_id', profile.id),
-        supabase
-          .from('posts')
-          .select('*, profiles(*)')
-          .eq('nutricionista_id', profile.id)
-          .eq('ativo', true)
-          .order('created_at', { ascending: false })
-          .limit(5)
-      ])
+      try {
+        const [pacientesRes, postsRes] = await withTimeout(
+          Promise.all([
+            supabase.from('profiles').select('id').eq('nutritionist_id', profile.id).eq('role', 'paciente'),
+            supabase
+              .from('posts')
+              .select('*, profiles(*)')
+              .order('created_at', { ascending: false })
+              .limit(5)
+          ]),
+          8000
+        )
 
-      setStats({
-        pacientes: pacientesRes.data?.length || 0,
-        planos: planosRes.data?.length || 0
-      })
-      setRecentPosts(postsRes.data || [])
-      setLoading(false)
+        setStats({
+          pacientes: pacientesRes.data?.length || 0,
+          planos: 0, // Futuro
+          posts: postsRes.data?.length || 0
+        })
+        setRecentPosts(postsRes.data || [])
+      } catch (err) {
+        console.error('Error fetching dashboard data:', err)
+      } finally {
+        setLoading(false)
+      }
     }
 
     fetchData()
   }, [profile])
-
-  const handleTogglePost = async (postId: string, ativo: boolean) => {
-    await supabase
-      .from('posts')
-      .update({ ativo: !ativo })
-      .eq('id', postId)
-    window.location.reload()
-  }
 
   if (loading) {
     return <div className="p-8 text-center">Carregando...</div>
@@ -83,7 +82,7 @@ export default function NutricionistaDashboard() {
           </Card>
           <Card>
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-gray-500">Planos Criados</CardTitle>
+              <CardTitle className="text-sm font-medium text-gray-500">Planos</CardTitle>
               <Salad className="h-4 w-4 text-gray-400" />
             </CardHeader>
             <CardContent>
@@ -92,11 +91,11 @@ export default function NutricionistaDashboard() {
           </Card>
           <Card>
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardTitle className="text-sm font-medium text-gray-500">Posts Ativos</CardTitle>
+              <CardTitle className="text-sm font-medium text-gray-500">Posts</CardTitle>
               <MessageSquare className="h-4 w-4 text-gray-400" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold">{recentPosts.length}</div>
+              <div className="text-3xl font-bold">{stats.posts}</div>
             </CardContent>
           </Card>
           <Card>
@@ -149,19 +148,9 @@ export default function NutricionistaDashboard() {
                     <div key={post.id} className="p-3 bg-gray-50 rounded-lg">
                       <div className="flex items-center justify-between mb-2">
                         <span className="font-medium text-sm">{post.profiles?.name}</span>
-                        <Badge variant={post.ativo ? 'default' : 'secondary'}>
-                          {post.ativo ? 'Ativo' : 'Oculto'}
-                        </Badge>
+                        <Badge variant="secondary">{post.type}</Badge>
                       </div>
-                      <p className="text-sm text-gray-600 truncate">{post.conteudo}</p>
-                      <Button 
-                        variant="ghost" 
-                        size="sm" 
-                        className="mt-2 w-full text-xs"
-                        onClick={() => handleTogglePost(post.id, post.ativo)}
-                      >
-                        {post.ativo ? 'Ocultar Post' : 'Mostrar Post'}
-                      </Button>
+                      <p className="text-sm text-gray-600 truncate">{post.type}</p>
                     </div>
                   ))
                 )}

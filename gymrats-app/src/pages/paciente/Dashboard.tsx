@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { supabase } from '../../lib/supabase'
+import { withTimeout } from '../../lib/asyncUtils'
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card'
 import { Button } from '../../components/ui/button'
 import { Badge } from '../../components/ui/badge'
@@ -20,23 +21,30 @@ export default function PacienteDashboard() {
     const fetchData = async () => {
       if (!profile) return
 
-      if (profile.nutritionist_id) {
-        const { data: nutri } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', profile.nutritionist_id)
-          .single()
-        setNutricionista(nutri)
+      try {
+        await withTimeout((async () => {
+          if (profile.nutritionist_id) {
+            const { data: nutri } = await supabase
+              .from('profiles')
+              .select('*')
+              .eq('id', profile.nutritionist_id)
+              .single()
+            setNutricionista(nutri)
+          }
+
+          const { data: planosData } = await supabase
+            .from('planos_alimentares')
+            .select('*')
+            .eq('paciente_id', profile.id)
+            .order('created_at', { ascending: false })
+
+          setPlanos(planosData || [])
+        })(), 8000)
+      } catch (err) {
+        console.error('Error fetching patient dashboard data:', err)
+      } finally {
+        setLoading(false)
       }
-
-      const { data: planosData } = await supabase
-        .from('planos_alimentares')
-        .select('*')
-        .eq('paciente_id', profile.id)
-        .order('created_at', { ascending: false })
-
-      setPlanos(planosData || [])
-      setLoading(false)
     }
 
     fetchData()

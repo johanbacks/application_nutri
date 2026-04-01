@@ -65,7 +65,7 @@ DROP POLICY IF EXISTS "Usuários podem atualizar próprio perfil" ON profiles;
 CREATE POLICY "Usuários podem atualizar próprio perfil"
   ON profiles FOR UPDATE
   TO authenticated
-  USING (auth.uid() = id);
+  USING ((SELECT auth.uid()) = id);
 
 DROP POLICY IF EXISTS "Usuários podem inserir próprio perfil" ON profiles;
 CREATE POLICY "Usuários podem inserir próprio perfil"

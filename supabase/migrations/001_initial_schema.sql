@@ -147,36 +147,42 @@ ALTER TABLE curtidas ENABLE ROW LEVEL SECURITY;
 
 -- Políticas RLS para profiles
 CREATE POLICY "Usuários veem próprios dados" ON profiles
-    FOR SELECT USING (auth.uid() = id);
+    FOR SELECT USING ((SELECT auth.uid()) = id);
 
 CREATE POLICY "Usuários atualizam próprios dados" ON profiles
-    FOR UPDATE USING (auth.uid() = id);
+    FOR UPDATE USING ((SELECT auth.uid()) = id);
 
 -- Políticas RLS para nutricionistas
-CREATE POLICY "Nutricionistas veem próprios dados" ON nutricionistas
-    FOR SELECT USING (auth.uid() = profile_id);
+DROP POLICY IF EXISTS "Nutricionistas veem próprios dados" ON nutricionistas;
+CREATE POLICY "Nutricionistas veem próprios dados"
+    FOR SELECT USING ((SELECT auth.uid()) = profile_id);
 
-CREATE POLICY "允許插入營養師資料" ON nutricionistas
-    FOR INSERT WITH CHECK (auth.uid() = profile_id);
+DROP POLICY IF EXISTS "Nutricionista insere" ON nutricionistas;
+CREATE POLICY "Nutricionista insere"
+    FOR INSERT WITH CHECK ((SELECT auth.uid()) = profile_id);
 
 -- Políticas RLS para pacientes
-CREATE POLICY "Nutricionistas veem próprios pacientes" ON pacientes
+DROP POLICY IF EXISTS "Nutricionistas veem próprios pacientes" ON pacientes;
+CREATE POLICY "Nutricionistas veem próprios pacientes"
     FOR SELECT USING (
-        auth.uid() = profile_id OR 
-        auth.uid() IN (SELECT id FROM profiles WHERE tipo = 'nutricionista' AND id = pacientes.nutricionista_id)
+        (SELECT auth.uid()) = profile_id OR 
+        (SELECT auth.uid()) IN (SELECT id FROM profiles WHERE tipo = 'nutricionista' AND id = pacientes.nutricionista_id)
     );
 
-CREATE POLICY "允許插入患者資料" ON pacientes
-    FOR INSERT WITH CHECK (auth.uid() = profile_id);
+DROP POLICY IF EXISTS "Paciente insere" ON pacientes;
+CREATE POLICY "Paciente insere"
+    FOR INSERT WITH CHECK ((SELECT auth.uid()) = profile_id);
 
-CREATE POLICY "Nutricionistas atualizam próprios pacientes" ON pacientes
-    FOR UPDATE USING (nutricionista_id IN (SELECT id FROM profiles WHERE tipo = 'nutricionista' AND auth.uid() = id));
+DROP POLICY IF EXISTS "Nutricionistas atualizam próprios pacientes" ON pacientes;
+CREATE POLICY "Nutricionistas atualizam próprios pacientes"
+    FOR UPDATE USING (nutricionista_id IN (SELECT id FROM profiles WHERE tipo = 'nutricionista' AND (SELECT auth.uid()) = id));
 
 -- Políticas RLS para prontuários
-CREATE POLICY "Acesso a prontuários" ON prontuarios
+DROP POLICY IF EXISTS "Acesso a prontuários" ON prontuarios;
+CREATE POLICY "Acesso a prontuários"
     FOR ALL USING (
-        paciente_id = auth.uid() OR 
-        auth.uid() IN (
+        paciente_id = (SELECT auth.uid()) OR 
+        (SELECT auth.uid()) IN (
             SELECT p.id FROM profiles p
             JOIN pacientes pa ON pa.nutricionista_id = p.id
             WHERE pa.profile_id = prontuarios.paciente_id AND p.tipo = 'nutricionista'
@@ -184,20 +190,23 @@ CREATE POLICY "Acesso a prontuários" ON prontuarios
     );
 
 -- Políticas RLS para alimentos
-CREATE POLICY "Todos veem alimentos" ON alimentos
+DROP POLICY IF EXISTS "Todos veem alimentos" ON alimentos;
+CREATE POLICY "Todos veem alimentos"
     FOR SELECT USING (true);
 
-CREATE POLICY "Nutricionistas inserem alimentos" ON alimentos
+DROP POLICY IF EXISTS "Nutricionistas inserem alimentos" ON alimentos;
+CREATE POLICY "Nutricionistas inserem alimentos"
     FOR INSERT WITH CHECK (
-        auth.uid() IN (SELECT id FROM profiles WHERE tipo = 'nutricionista')
+        (SELECT auth.uid()) IN (SELECT id FROM profiles WHERE tipo = 'nutricionista')
     );
 
 -- Políticas RLS para planos_alimentares
-CREATE POLICY "Acesso a planos" ON planos_alimentares
+DROP POLICY IF EXISTS "Acesso a planos" ON planos_alimentares;
+CREATE POLICY "Acesso a planos"
     FOR ALL USING (
-        paciente_id = auth.uid() OR 
-        nutricionista_id = auth.uid() OR
-        auth.uid() IN (
+        paciente_id = (SELECT auth.uid()) OR 
+        nutricionista_id = (SELECT auth.uid()) OR
+        (SELECT auth.uid()) IN (
             SELECT p.id FROM profiles p
             JOIN pacientes pa ON pa.nutricionista_id = p.id
             WHERE pa.profile_id = planos_alimentares.paciente_id AND p.tipo = 'nutricionista'
@@ -205,59 +214,68 @@ CREATE POLICY "Acesso a planos" ON planos_alimentares
     );
 
 -- Políticas RLS para refeições
-CREATE POLICY "Acesso a refeições" ON refeicoes
+DROP POLICY IF EXISTS "Acesso a refeições" ON refeicoes;
+CREATE POLICY "Acesso a refeições"
     FOR ALL USING (
         EXISTS (
             SELECT 1 FROM planos_alimentares pa
-            WHERE pa.id = refeicoes.plano_id AND (pa.paciente_id = auth.uid() OR pa.nutricionista_id = auth.uid())
+            WHERE pa.id = refeicoes.plano_id AND (pa.paciente_id = (SELECT auth.uid()) OR pa.nutricionista_id = (SELECT auth.uid()))
         )
     );
 
 -- Políticas RLS para posts
-CREATE POLICY "Acesso a posts" ON posts
+DROP POLICY IF EXISTS "Acesso a posts" ON posts;
+CREATE POLICY "Acesso a posts"
     FOR SELECT USING (
         ativo = true OR 
-        autor_id = auth.uid() OR
-        auth.uid() IN (
+        autor_id = (SELECT auth.uid()) OR
+        (SELECT auth.uid()) IN (
             SELECT id FROM profiles WHERE tipo = 'nutricionista'
         )
     );
 
-CREATE POLICY "Pacientes criam posts" ON posts
+DROP POLICY IF EXISTS "Pacientes criam posts" ON posts;
+CREATE POLICY "Pacientes criam posts"
     FOR INSERT WITH CHECK (
-        autor_id = auth.uid() AND
-        auth.uid() IN (SELECT id FROM profiles WHERE tipo = 'paciente')
+        autor_id = (SELECT auth.uid()) AND
+        (SELECT auth.uid()) IN (SELECT id FROM profiles WHERE tipo = 'paciente')
     );
 
-CREATE POLICY "Autores atualizam posts" ON posts
-    FOR UPDATE USING (autor_id = auth.uid());
+DROP POLICY IF EXISTS "Autores atualizam posts" ON posts;
+CREATE POLICY "Autores atualizam posts"
+    FOR UPDATE USING (autor_id = (SELECT auth.uid()));
 
-CREATE POLICY "Nutricionistas moderam posts" ON posts
+DROP POLICY IF EXISTS "Nutricionistas moderam posts" ON posts;
+CREATE POLICY "Nutricionistas moderam posts"
     FOR UPDATE USING (
-        auth.uid() IN (
+        (SELECT auth.uid()) IN (
             SELECT id FROM profiles WHERE tipo = 'nutricionista'
         )
     );
 
 -- Políticas RLS para comentários
-CREATE POLICY "Acesso a comentários" ON comentarios
+DROP POLICY IF EXISTS "Acesso a comentários" ON comentarios;
+CREATE POLICY "Acesso a comentários"
     FOR ALL USING (
         EXISTS (
             SELECT 1 FROM posts p 
             WHERE p.id = comentarios.post_id 
-            AND (p.ativo = true OR p.autor_id = auth.uid() OR EXISTS (SELECT 1 FROM profiles WHERE id = auth.uid() AND tipo = 'nutricionista'))
+            AND (p.ativo = true OR p.autor_id = (SELECT auth.uid()) OR EXISTS (SELECT 1 FROM profiles WHERE id = (SELECT auth.uid()) AND tipo = 'nutricionista'))
         )
     );
 
 -- Políticas RLS para curtidas
-CREATE POLICY "Acesso a curtidas" ON curtidas
+DROP POLICY IF EXISTS "Acesso a curtidas" ON curtidas;
+CREATE POLICY "Acesso a curtidas"
     FOR SELECT USING (true);
 
-CREATE POLICY "Usuários criam curtidas" ON curtidas
-    FOR INSERT WITH CHECK (usuario_id = auth.uid());
+DROP POLICY IF EXISTS "Usuários criam curtidas" ON curtidas;
+CREATE POLICY "Usuários criam curtidas"
+    FOR INSERT WITH CHECK (usuario_id = (SELECT auth.uid()));
 
-CREATE POLICY "Usuários removem curtidas" ON curtidas
-    FOR DELETE USING (usuario_id = auth.uid());
+DROP POLICY IF EXISTS "Usuários removem curtidas" ON curtidas;
+CREATE POLICY "Usuários removem curtidas"
+    FOR DELETE USING (usuario_id = (SELECT auth.uid()));
 
 -- Trigger para criar profile automaticamente ao criar usuário
 CREATE OR REPLACE FUNCTION public.handle_new_user()

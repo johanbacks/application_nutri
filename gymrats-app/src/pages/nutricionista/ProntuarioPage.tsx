@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { withTimeout } from '../../lib/asyncUtils'
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
@@ -30,22 +31,30 @@ export default function ProntuarioPage() {
     const fetchData = async () => {
       if (!id) return
 
-      const [pacienteRes, prontuariosRes] = await Promise.all([
-        supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', id)
-          .single(),
-        supabase
-          .from('prontuarios')
-          .select('*')
-          .eq('paciente_id', id)
-          .order('data', { ascending: false })
-      ])
+      try {
+        const [pacienteRes, prontuariosRes] = await withTimeout(
+          Promise.all([
+            supabase
+              .from('profiles')
+              .select('*')
+              .eq('id', id)
+              .single(),
+            supabase
+              .from('prontuarios')
+              .select('*')
+              .eq('paciente_id', id)
+              .order('data', { ascending: false })
+          ]),
+          8000
+        )
 
-      setPaciente(pacienteRes.data)
-      setProntuarios(prontuariosRes.data || [])
-      setLoading(false)
+        setPaciente(pacienteRes.data)
+        setProntuarios(prontuariosRes.data || [])
+      } catch (err) {
+        console.error('Error fetching prontuario data:', err)
+      } finally {
+        setLoading(false)
+      }
     }
 
     fetchData()
@@ -120,19 +129,19 @@ export default function ProntuarioPage() {
                     <div className="grid grid-cols-3 gap-4">
                       <div className="space-y-2">
                         <Label htmlFor="data">Data</Label>
-                        <Input 
-                          id="data" 
-                          type="date" 
+                        <Input
+                          id="data"
+                          type="date"
                           value={formData.data}
                           onChange={(e) => setFormData({...formData, data: e.target.value})}
-                          required 
+                          required
                         />
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="peso">Peso (kg)</Label>
-                        <Input 
-                          id="peso" 
-                          type="number" 
+                        <Input
+                          id="peso"
+                          type="number"
                           step="0.1"
                           value={formData.peso}
                           onChange={(e) => setFormData({...formData, peso: e.target.value})}
@@ -140,8 +149,8 @@ export default function ProntuarioPage() {
                       </div>
                       <div className="space-y-2">
                         <Label htmlFor="altura">Altura (cm)</Label>
-                        <Input 
-                          id="altura" 
+                        <Input
+                          id="altura"
                           type="number"
                           value={formData.altura}
                           onChange={(e) => setFormData({...formData, altura: e.target.value})}
@@ -152,8 +161,8 @@ export default function ProntuarioPage() {
                     <div className="grid grid-cols-2 gap-4">
                       <div className="space-y-2">
                         <Label htmlFor="pressao">Pressão Arterial</Label>
-                        <Input 
-                          id="pressao" 
+                        <Input
+                          id="pressao"
                           placeholder="120/80"
                           value={formData.pressao_arterial}
                           onChange={(e) => setFormData({...formData, pressao_arterial: e.target.value})}
@@ -163,8 +172,8 @@ export default function ProntuarioPage() {
 
                     <div className="space-y-2">
                       <Label htmlFor="anamnese">Anamnese</Label>
-                      <Textarea 
-                        id="anamnese" 
+                      <Textarea
+                        id="anamnese"
                         placeholder="Histórico clínico e queixas..."
                         value={formData.anamnese}
                         onChange={(e) => setFormData({...formData, anamnese: e.target.value})}
@@ -174,8 +183,8 @@ export default function ProntuarioPage() {
 
                     <div className="space-y-2">
                       <Label htmlFor="observacoes">Observações</Label>
-                      <Textarea 
-                        id="observacoes" 
+                      <Textarea
+                        id="observacoes"
                         placeholder="Observações adicionais..."
                         value={formData.observacoes}
                         onChange={(e) => setFormData({...formData, observacoes: e.target.value})}
@@ -263,8 +272,8 @@ export default function ProntuarioPage() {
                 <div>
                   <p className="text-gray-500">Alergias</p>
                   <p className="font-medium">
-                    {paciente?.alergias?.length 
-                      ? paciente.alergias.join(', ') 
+                    {paciente?.alergias?.length
+                      ? paciente.alergias.join(', ')
                       : 'Nenhuma'}
                   </p>
                 </div>

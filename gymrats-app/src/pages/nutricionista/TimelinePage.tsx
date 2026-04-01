@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { supabase } from '../../lib/supabase'
+import { withTimeout } from '../../lib/asyncUtils'
 import { Card, CardContent } from '../../components/ui/card'
 import { Button } from '../../components/ui/button'
 import { Badge } from '../../components/ui/badge'
@@ -25,23 +26,28 @@ export default function TimelinePage() {
     const fetchPosts = async () => {
       if (!profile) return
 
-      let query = supabase
-        .from('posts')
-        .select(`
-          *,
-          profiles (*),
-          curtidas (count),
-          comentarios (count)
-        `)
-        .eq('nutricionista_id', profile.id)
-        .order('created_at', { ascending: false })
+      try {
+        let query = supabase
+          .from('posts')
+          .select(`
+            *,
+            profiles (*),
+            curtidas (count),
+            comentarios (count)
+          `)
+          .eq('nutricionista_id', profile.id)
+          .order('created_at', { ascending: false })
 
-      if (filter === 'active') query = query.eq('ativo', true)
-      if (filter === 'hidden') query = query.eq('ativo', false)
+        if (filter === 'active') query = query.eq('ativo', true)
+        if (filter === 'hidden') query = query.eq('ativo', false)
 
-      const { data } = await query
-      setPosts(data || [])
-      setLoading(false)
+        const { data } = await withTimeout(Promise.resolve(query) as Promise<any>, 8000)
+        setPosts(data || [])
+      } catch (err) {
+        console.error('Error fetching timeline posts:', err)
+      } finally {
+        setLoading(false)
+      }
     }
 
     fetchPosts()
@@ -52,7 +58,7 @@ export default function TimelinePage() {
       .from('posts')
       .update({ ativo: !ativo })
       .eq('id', postId)
-    
+
     setPosts(posts.map(p => p.id === postId ? { ...p, ativo: !ativo } : p))
   }
 
@@ -75,19 +81,19 @@ export default function TimelinePage() {
 
       <main className="max-w-4xl mx-auto px-4 py-8">
         <div className="flex gap-2 mb-6">
-          <Button 
+          <Button
             variant={filter === 'all' ? 'default' : 'outline'}
             onClick={() => setFilter('all')}
           >
             Todos ({posts.length})
           </Button>
-          <Button 
+          <Button
             variant={filter === 'active' ? 'default' : 'outline'}
             onClick={() => setFilter('active')}
           >
             Ativos
           </Button>
-          <Button 
+          <Button
             variant={filter === 'hidden' ? 'default' : 'outline'}
             onClick={() => setFilter('hidden')}
           >
@@ -134,9 +140,9 @@ export default function TimelinePage() {
                   <p className="mb-3 whitespace-pre-wrap">{post.conteudo}</p>
 
                   {post.imagem_url && (
-                    <img 
-                      src={post.imagem_url} 
-                      alt="" 
+                    <img
+                      src={post.imagem_url}
+                      alt=""
                       className="w-full max-h-96 object-cover rounded-lg mb-3"
                     />
                   )}
@@ -153,7 +159,7 @@ export default function TimelinePage() {
                   </div>
 
                   <div className="flex gap-2">
-                    <Button 
+                    <Button
                       variant={post.ativo ? 'destructive' : 'default'}
                       size="sm"
                       onClick={() => togglePost(post.id, post.ativo)}

@@ -2,6 +2,7 @@ import { useContext, createContext, useState, useEffect } from 'react'
 import type { ReactNode } from 'react'
 import type { User, Session } from '@supabase/supabase-js'
 import { supabase } from '../lib/supabase'
+import { withTimeout } from '../lib/asyncUtils'
 import type { Profile } from '../types'
 
 interface AuthContextType {
@@ -24,24 +25,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
 
   const fetchProfile = async (user: User) => {
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', user.id)
-      .single()
+    try {
+      const { data, error } = await withTimeout(
+        Promise.resolve(supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', user.id)
+          .single()) as Promise<any>,
+        5000
+      )
 
-    if (!error && data) {
-      setProfile(data)
-    } else if (user.user_metadata) {
-      setProfile({
+      if (!error && data) {
+        setProfile(data)
+        return data
+      }
+    } catch (err) {
+      console.error('Timeout or error fetching profile:', err)
+    }
+
+    // Fallback to metadata if fetch fails or times out
+    if (user.user_metadata) {
+      const fallbackProfile: Profile = {
         id: user.id,
         email: user.email || '',
         name: user.user_metadata.name || user.user_metadata.nome || '',
         role: user.user_metadata.role || user.user_metadata.tipo || 'paciente',
         created_at: user.created_at || new Date().toISOString()
-      })
+      }
+      setProfile(fallbackProfile)
+      return fallbackProfile
     } else {
       setProfile(null)
+      return null
     }
   }
 
@@ -52,66 +67,93 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      setSession(session)
-      setUser(session?.user ?? null)
-      if (session?.user) {
-        fetchProfile(session.user).then(() => setLoading(false))
-      } else {
+    let mounted = true
+
+    // Fail-safe timeout: se o Supabase não responder em 6 segundos, libera o loader
+    const timeoutId = setTimeout(() => {
+      if (mounted) {
+        console.warn('Auth initialization timeout - forcing loading to false')
         setLoading(false)
       }
-    })
+    }, 6000)
+
+    const initAuth = async () => {
+      try {
+        const { data: { session }, error } = await supabase.auth.getSession()
+
+        if (error) {
+          console.error('Error fetching session:', error)
+          throw error
+        }
+
+        if (!mounted) return
+
+        setSession(session)
+        setUser(session?.user ?? null)
+
+        if (session?.user) {
+          await fetchProfile(session.user)
+        }
+      } catch (error) {
+        console.error('Critical error during auth initialization:', error)
+      } finally {
+        if (mounted) {
+          clearTimeout(timeoutId)
+          setLoading(false)
+        }
+      }
+    }
+
+    initAuth()
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       async (_event, session) => {
-        setSession(session)
-        setUser(session?.user ?? null)
-        if (session?.user) {
-          await fetchProfile(session.user)
-        } else {
-          setProfile(null)
+        if (!mounted) return
+
+        try {
+          setSession(session)
+          setUser(session?.user ?? null)
+
+          if (session?.user) {
+            await fetchProfile(session.user)
+          } else {
+            setProfile(null)
+          }
+        } catch (error) {
+          console.error('Error in onAuthStateChange:', error)
+        } finally {
+          if (mounted) {
+            setLoading(false)
+          }
         }
-        setLoading(false)
       }
     )
 
-    return () => subscription.unsubscribe()
+    return () => {
+      mounted = false
+      clearTimeout(timeoutId)
+      subscription.unsubscribe()
+    }
   }, [])
 
   const signIn = async (email: string, password: string) => {
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password })
-    
-    if (error) {
-      return { error: error as Error | null, profile: null }
-    }
-    
-    if (data.user) {
-      const { data: profileData, error: profileError } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', data.user.id)
-        .single()
-      
-      let userProfile: Profile | null = null
-      
-      if (!profileError && profileData) {
-        userProfile = profileData
-        setProfile(profileData)
-      } else if (data.user.user_metadata) {
-        userProfile = {
-          id: data.user.id,
-          email: data.user.email || '',
-          name: data.user.user_metadata.name || data.user.user_metadata.nome || '',
-          role: data.user.user_metadata.role || data.user.user_metadata.tipo || 'paciente',
-          created_at: data.user.created_at || new Date().toISOString()
-        }
-        setProfile(userProfile)
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password })
+
+      if (error) {
+        return { error: error as Error | null, profile: null }
       }
-      
-      return { error: null, profile: userProfile }
+
+      if (data.user) {
+        const userProfile = await fetchProfile(data.user)
+        return { error: null, profile: userProfile }
+      }
+
+      return { error: null, profile: null }
+    } catch (err) {
+      console.error('Error during signIn:', err)
+      return { error: err as Error, profile: null }
     }
-    
-    return { error: null, profile: null }
   }
 
   const signUp = async (
@@ -138,18 +180,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     if (data.user) {
-      const { error: profileError } = await supabase
-        .from('profiles')
-        .insert({
-          id: data.user.id,
-          email,
-          name: nome,
-          role: tipo,
-          nutritionist_id: null
-        })
+      try {
+        const { error: profileError } = await withTimeout(
+          Promise.resolve(supabase
+            .from('profiles')
+            .insert({
+              id: data.user.id,
+              email,
+              name: nome,
+              role: tipo,
+              nutritionist_id: null
+            })) as Promise<any>,
+          5000
+        )
 
-      if (profileError) {
-        return { error: profileError }
+        if (profileError) {
+          console.error('Error creating profile during signUp:', profileError)
+          return { error: profileError }
+        }
+      } catch (err) {
+        console.error('Timeout or error creating profile during signUp:', err)
+        // We don't return error here because the user is already created in Auth
       }
     }
 

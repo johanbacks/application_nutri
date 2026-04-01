@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../contexts/AuthContext'
 import { supabase } from '../../lib/supabase'
+import { withTimeout } from '../../lib/asyncUtils'
 import { Card, CardContent } from '../../components/ui/card'
 import { Button } from '../../components/ui/button'
 import { Avatar, AvatarFallback } from '../../components/ui/avatar'
@@ -22,32 +23,40 @@ export default function ComunidadePage() {
     const fetchPosts = async () => {
       if (!profile) return
 
-      if (profile.nutritionist_id) {
-        const { data: postsData } = await supabase
-          .from('posts')
-          .select('*, profiles(*)')
-          .eq('nutritionist_id', profile.nutritionist_id)
-          .eq('ativo', true)
-          .order('created_at', { ascending: false })
+      try {
+        if (profile.nutritionist_id) {
+          const { data: postsData } = await withTimeout(
+            Promise.resolve(supabase
+              .from('posts')
+              .select('*, profiles(*)')
+              .eq('nutritionist_id', profile.nutritionist_id)
+              .eq('ativo', true)
+              .order('created_at', { ascending: false })) as Promise<any>,
+            8000
+          )
 
-        const postsWithLikes = await Promise.all(
-          (postsData || []).map(async (post) => {
-            const { data: likes } = await supabase
-              .from('curtidas')
-              .select('usuario_id')
-              .eq('post_id', post.id)
-            
-            return {
-              ...post,
-              is_liked: likes?.some(l => l.usuario_id === profile.id),
-              curtidas_count: likes?.length || 0
-            }
-          })
-        )
+          const postsWithLikes = await Promise.all(
+            (postsData || []).map(async (post) => {
+              const { data: likes } = await supabase
+                .from('curtidas')
+                .select('usuario_id')
+                .eq('post_id', post.id)
 
-        setPosts(postsWithLikes)
+              return {
+                ...post,
+                is_liked: likes?.some(l => l.usuario_id === profile.id),
+                curtidas_count: likes?.length || 0
+              }
+            })
+          )
+
+          setPosts(postsWithLikes)
+        }
+      } catch (err) {
+        console.error('Error fetching community posts:', err)
+      } finally {
+        setLoading(false)
       }
-      setLoading(false)
     }
 
     fetchPosts()
@@ -63,9 +72,9 @@ export default function ComunidadePage() {
         .delete()
         .eq('post_id', postId)
         .eq('usuario_id', profile.id)
-      
-      setPosts(posts.map(p => 
-        p.id === postId 
+
+      setPosts(posts.map(p =>
+        p.id === postId
           ? { ...p, is_liked: false, curtidas_count: (p.curtidas_count || 0) - 1 }
           : p
       ))
@@ -73,9 +82,9 @@ export default function ComunidadePage() {
       await supabase
         .from('curtidas')
         .insert({ post_id: postId, usuario_id: profile.id })
-      
-      setPosts(posts.map(p => 
-        p.id === postId 
+
+      setPosts(posts.map(p =>
+        p.id === postId
           ? { ...p, is_liked: true, curtidas_count: (p.curtidas_count || 0) + 1 }
           : p
       ))
@@ -147,9 +156,9 @@ export default function ComunidadePage() {
                   <p className="mb-3 whitespace-pre-wrap">{post.conteudo}</p>
 
                   {post.imagem_url && (
-                    <img 
-                      src={post.imagem_url} 
-                      alt="" 
+                    <img
+                      src={post.imagem_url}
+                      alt=""
                       className="w-full max-h-96 object-cover rounded-lg mb-3"
                     />
                   )}
@@ -162,8 +171,8 @@ export default function ComunidadePage() {
                         post.is_liked ? 'text-red-500' : 'text-gray-500 hover:text-red-500'
                       }`}
                     >
-                      <Heart 
-                        className={`h-4 w-4 ${post.is_liked ? 'fill-current' : ''}`} 
+                      <Heart
+                        className={`h-4 w-4 ${post.is_liked ? 'fill-current' : ''}`}
                       />
                       {post.curtidas_count || 0}
                     </button>

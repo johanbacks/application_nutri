@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { withTimeout } from '../../lib/asyncUtils'
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card'
 import { Button } from '../../components/ui/button'
 import { Badge } from '../../components/ui/badge'
@@ -30,24 +31,32 @@ export default function DetalhesPacientePage() {
     const fetchData = async () => {
       if (!id) return
 
-      const [pacienteRes, prontuariosRes] = await Promise.all([
-        supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', id)
-          .single(),
-        supabase
-          .from('prontuarios')
-          .select('*')
-          .eq('paciente_id', id)
-          .order('data', { ascending: false })
-      ])
+      try {
+        const [pacienteRes, prontuariosRes] = await withTimeout(
+          Promise.all([
+            supabase
+              .from('profiles')
+              .select('*')
+              .eq('id', id)
+              .single(),
+            supabase
+              .from('prontuarios')
+              .select('*')
+              .eq('paciente_id', id)
+              .order('data', { ascending: false })
+          ]),
+          8000
+        )
 
-      if (pacienteRes.data) {
-        setPaciente(pacienteRes.data)
+        if (pacienteRes.data) {
+          setPaciente(pacienteRes.data)
+        }
+        setProntuarios(prontuariosRes.data || [])
+      } catch (err) {
+        console.error('Error fetching patient details:', err)
+      } finally {
+        setLoading(false)
       }
-      setProntuarios(prontuariosRes.data || [])
-      setLoading(false)
     }
 
     fetchData()

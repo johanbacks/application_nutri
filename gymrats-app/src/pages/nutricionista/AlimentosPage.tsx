@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
+import { withTimeout } from '../../lib/asyncUtils'
 import { Card, CardContent, CardHeader, CardTitle } from '../../components/ui/card'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
@@ -32,12 +33,20 @@ export default function AlimentosPage() {
 
   const fetchAlimentos = async () => {
     setLoading(true)
-    const { data } = await supabase
-      .from('alimentos')
-      .select('*')
-      .order('nome')
-    setAlimentos(data || [])
-    setLoading(false)
+    try {
+      const { data } = await withTimeout(
+        Promise.resolve(supabase
+          .from('alimentos')
+          .select('*')
+          .order('nome')) as Promise<any>,
+        8000
+      )
+      setAlimentos(data || [])
+    } catch (err) {
+      console.error('Error fetching alimentos:', err)
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleSearch = async () => {
@@ -46,13 +55,21 @@ export default function AlimentosPage() {
       return
     }
     setLoading(true)
-    const { data } = await supabase
-      .from('alimentos')
-      .select('*')
-      .ilike('nome', `%${search}%`)
-      .order('nome')
-    setAlimentos(data || [])
-    setLoading(false)
+    try {
+      const { data } = await withTimeout(
+        Promise.resolve(supabase
+          .from('alimentos')
+          .select('*')
+          .ilike('nome', `%${search}%`)
+          .order('nome')) as Promise<any>,
+        8000
+      )
+      setAlimentos(data || [])
+    } catch (err) {
+      console.error('Error searching alimentos:', err)
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -106,7 +123,7 @@ export default function AlimentosPage() {
                 <div className="grid grid-cols-4 gap-4">
                   <div className="col-span-2 space-y-2">
                     <label className="text-sm font-medium">Nome *</label>
-                    <Input 
+                    <Input
                       value={formData.nome}
                       onChange={(e) => setFormData({...formData, nome: e.target.value})}
                       placeholder="Ex: Arroz branco cozido"
@@ -115,7 +132,7 @@ export default function AlimentosPage() {
                   </div>
                   <div className="space-y-2">
                     <label className="text-sm font-medium">Grupo</label>
-                    <Input 
+                    <Input
                       value={formData.grupo}
                       onChange={(e) => setFormData({...formData, grupo: e.target.value})}
                       placeholder="Ex: Cereais"
@@ -123,7 +140,7 @@ export default function AlimentosPage() {
                   </div>
                   <div className="space-y-2">
                     <label className="text-sm font-medium">Unidade</label>
-                    <Input 
+                    <Input
                       value={formData.unidade}
                       onChange={(e) => setFormData({...formData, unidade: e.target.value})}
                       placeholder="g, ml, unidade"
